@@ -15,6 +15,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 set(FASTBPE_SOURCES
+    src/pretokenizer.cpp
     src/unicode_nfc.cpp
     src/version.cpp
 )
