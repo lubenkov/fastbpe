@@ -1,13 +1,25 @@
-cmake_minimum_required(VERSION 3.20)
+﻿cmake_minimum_required(VERSION 3.20)
 
 project(fastbpe VERSION 0.1.0 LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(FastBpeWarnings)
 
-option(FASTBPE_BUILD_TESTS "Build the Catch2 test suite" ON)
-option(FASTBPE_BUILD_BENCHMARKS "Build the C++ benchmarks" ON)
 option(FASTBPE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+if(DEFINED SKBUILD)
+    set(FASTBPE_BUILD_TESTS_DEFAULT OFF)
+    set(FASTBPE_BUILD_BENCHMARKS_DEFAULT OFF)
+    set(FASTBPE_BUILD_PYTHON_DEFAULT ON)
+else()
+    set(FASTBPE_BUILD_TESTS_DEFAULT ON)
+    set(FASTBPE_BUILD_BENCHMARKS_DEFAULT ON)
+    set(FASTBPE_BUILD_PYTHON_DEFAULT OFF)
+endif()
+
+option(FASTBPE_BUILD_TESTS "Build the Catch2 test suite" ${FASTBPE_BUILD_TESTS_DEFAULT})
+option(FASTBPE_BUILD_BENCHMARKS "Build the C++ benchmarks" ${FASTBPE_BUILD_BENCHMARKS_DEFAULT})
+option(FASTBPE_BUILD_PYTHON "Build the nanobind Python extension" ${FASTBPE_BUILD_PYTHON_DEFAULT})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,3 +78,25 @@ endif()
 if(FASTBPE_BUILD_BENCHMARKS AND EXISTS "${PROJECT_SOURCE_DIR}/benchmarks/CMakeLists.txt")
     add_subdirectory(benchmarks)
 endif()
+
+if(FASTBPE_BUILD_PYTHON)
+    find_package(Python 3.9 COMPONENTS Interpreter Development.Module REQUIRED)
+    if(NOT DEFINED nanobind_DIR)
+        execute_process(
+            COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
+            OUTPUT_VARIABLE FASTBPE_NANOBIND_CMAKE_DIR
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE FASTBPE_NANOBIND_PROBE
+        )
+        if(FASTBPE_NANOBIND_PROBE EQUAL 0)
+            set(nanobind_DIR "${FASTBPE_NANOBIND_CMAKE_DIR}")
+        endif()
+    endif()
+    find_package(nanobind CONFIG REQUIRED)
+    nanobind_add_module(_fastbpe NB_STATIC src/python/bindings.cpp)
+    target_link_libraries(_fastbpe PRIVATE fastbpe)
+    fastbpe_set_warnings(_fastbpe NO_WERROR)
+    install(TARGETS _fastbpe LIBRARY DESTINATION fastbpe)
+endif()
+
+

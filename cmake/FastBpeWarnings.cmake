@@ -1,4 +1,5 @@
 function(fastbpe_set_warnings target)
+    cmake_parse_arguments(ARG "NO_WERROR" "" "" ${ARGN})
     if(MSVC)
         target_compile_options(${target} PRIVATE
             /W4
@@ -7,7 +8,7 @@ function(fastbpe_set_warnings target)
             /Zc:__cplusplus
             /EHsc
         )
-        if(FASTBPE_WARNINGS_AS_ERRORS)
+        if(FASTBPE_WARNINGS_AS_ERRORS AND NOT ARG_NO_WERROR)
             target_compile_options(${target} PRIVATE /WX)
         endif()
     else()
@@ -23,7 +24,7 @@ function(fastbpe_set_warnings target)
             -Woverloaded-virtual
             -Wnull-dereference
         )
-        if(FASTBPE_WARNINGS_AS_ERRORS)
+        if(FASTBPE_WARNINGS_AS_ERRORS AND NOT ARG_NO_WERROR)
             target_compile_options(${target} PRIVATE -Werror)
         endif()
     endif()

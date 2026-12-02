@@ -1,0 +1,36 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "fastbpe"
+version = "0.1.0"
+description = "Fast C++20 byte-level BPE tokenizer with bit-exact Hugging Face parity"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Egor Lubenkov" }]
+keywords = ["tokenizer", "bpe", "byte-level", "nlp", "cpp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8", "tokenizers>=0.20", "numpy>=1.24"]
+bench = ["numpy>=1.24", "tokenizers>=0.20", "tiktoken>=0.7"]
+
+[tool.scikit-build]
+minimum-version = "0.10"
+wheel.packages = ["python/fastbpe"]
+build-dir = "build/{wheel_tag}"
+cmake.version = ">=3.20"
+
+[tool.scikit-build.cmake.define]
+FASTBPE_BUILD_TESTS = "OFF"
+FASTBPE_BUILD_BENCHMARKS = "OFF"
