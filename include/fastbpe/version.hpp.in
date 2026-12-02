@@ -1,0 +1,16 @@
+#pragma once
+
+#include <string_view>
+
+#define FASTBPE_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define FASTBPE_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define FASTBPE_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define FASTBPE_VERSION_STRING "@PROJECT_VERSION@"
+
+namespace fastbpe {
+
+inline constexpr std::string_view version_string = FASTBPE_VERSION_STRING;
+
+std::string_view version() noexcept;
+
+}  // namespace fastbpe
