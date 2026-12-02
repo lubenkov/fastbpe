@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Generate the compact Unicode tables used by fastbpe.
+
+The tables are derived exclusively from the Python standard library
+(``unicodedata``), so the output is reproducible on any machine with the same
+Python release and can be regenerated with::
+
+    python scripts/gen_unicode_tables.py
+
+Two kinds of data are emitted into ``include/fastbpe/unicode_tables.hpp``:
+
+* canonical normalization data (full canonical decomposition, combining
+  classes, primary composites and the fast-path "unsafe" ranges);
+* general category range tables used by the GPT-2 pre-tokenizer FSM
+  (letters, numbers and Unicode whitespace).
+
+The C++ side only performs binary searches over sorted arrays.
+"""
+
+from __future__ import annotations
+
+import sys
+import unicodedata
+from pathlib import Path
+
+MAX_CODEPOINT = 0x110000
+
+HANGUL_JAMO_RANGES = (
+    (0x1100, 0x11FF),
+    (0xA960, 0xA97F),
+    (0xD7B0, 0xD7FF),
+)
+
+OUT_PATH = Path(__file__).resolve().parent.parent / "include" / "fastbpe" / "unicode_tables.hpp"
+
+
+def is_surrogate(cp: int) -> bool:
+    return 0xD800 <= cp <= 0xDFFF
+
+
+def canonical_decomposition(cp: int) -> tuple[int, ...]:
+    raw = unicodedata.decomposition(chr(cp))
+    if not raw or raw.startswith("<"):
+        return ()
+    return tuple(int(part, 16) for part in raw.split())
+
+
+def full_canonical_decomposition(cp: int, memo: dict[int, tuple[int, ...]]) -> tuple[int, ...]:
+    cached = memo.get(cp)
+    if cached is not None:
+        return cached
+    direct = canonical_decomposition(cp)
+    if not direct:
+        memo[cp] = ()
+        return ()
+    expanded: list[int] = []
+    for part in direct:
+        sub = full_canonical_decomposition(part, memo)
+        expanded.extend(sub if sub else (part,))
+    result = tuple(expanded)
+    memo[cp] = result
+    return result
+
+
+def collect_normalization_data():
+    memo: dict[int, tuple[int, ...]] = {}
+    decompositions: list[tuple[int, tuple[int, ...]]] = []
+    combining: list[tuple[int, int]] = []
+    composites: list[tuple[int, int, int]] = []
+
+    for cp in range(MAX_CODEPOINT):
+        if is_surrogate(cp):
+            continue
+        ch = chr(cp)
+        ccc = unicodedata.combining(ch)
+        if ccc:
+            combining.append((cp, ccc))
+        full = full_canonical_decomposition(cp, memo)
+        if full:
+            decompositions.append((cp, full))
+        raw = canonical_decomposition(cp)
+        if len(raw) == 2:
+            first, second = raw
+            if unicodedata.normalize("NFC", chr(first) + chr(second)) == ch:
+                composites.append((first, second, cp))
+
+    composites.sort()
+    return decompositions, combining, composites
+
+
+NON_WHITE_SPACE_CONTROLS = {0x1C, 0x1D, 0x1E, 0x1F}
+
+
+def is_unicode_whitespace(cp: int, ch: str) -> bool:
+    return ch.isspace() and cp not in NON_WHITE_SPACE_CONTROLS
+
+
+def collect_categories():
+    letters: list[tuple[int, int]] = []
+    numbers: list[tuple[int, int]] = []
+    spaces: list[tuple[int, int]] = []
+
+    def push(ranges, cp):
+        if ranges and ranges[-1][1] + 1 == cp:
+            ranges[-1] = (ranges[-1][0], cp)
+        else:
+            ranges.append((cp, cp))
+
+    for cp in range(MAX_CODEPOINT):
+        if is_surrogate(cp):
+            continue
+        ch = chr(cp)
+        category = unicodedata.category(ch)
+        if category.startswith("L"):
+            push(letters, cp)
+        elif category.startswith("N"):
+            push(numbers, cp)
+        elif is_unicode_whitespace(cp, ch):
+            push(spaces, cp)
+
+    return letters, numbers, spaces
+
+
+def merge_ranges(codepoints: set[int]) -> list[tuple[int, int]]:
+    ranges: list[tuple[int, int]] = []
+    for cp in sorted(codepoints):
+        if ranges and ranges[-1][1] + 1 == cp:
+            ranges[-1] = (ranges[-1][0], cp)
+        else:
+            ranges.append((cp, cp))
+    return ranges
+
+
+def collect_unsafe_ranges(decompositions, combining, composites):
+    second_elements = {second for _, second, _ in composites}
+    has_decomposition = {cp for cp, _ in decompositions}
+    nonzero_ccc = {cp for cp, _ in combining}
+    unsafe: set[int] = set()
+    unsafe |= has_decomposition
+    unsafe |= nonzero_ccc
+    unsafe |= second_elements
+    for cp in range(MAX_CODEPOINT):
+        if is_surrogate(cp):
+            unsafe.add(cp)
+    for first, last in HANGUL_JAMO_RANGES:
+        unsafe.update(range(first, last + 1))
+    return merge_ranges(unsafe)
+
+
+def emit(output: list[str]) -> None:
+    decompositions, combining, composites = collect_normalization_data()
+    letters, numbers, spaces = collect_categories()
+    unsafe_ranges = collect_unsafe_ranges(decompositions, combining, composites)
+
+    pool: list[int] = []
+    index: list[tuple[int, int, int]] = []
+    for cp, full in decompositions:
+        index.append((cp, len(pool), len(full)))
+        pool.extend(full)
+
+    w = output.append
+    w("// Generated by scripts/gen_unicode_tables.py. Do not edit by hand.")
+    w(f'// Unicode version: {unicodedata.unidata_version}')
+    w("")
+    w("#pragma once")
+    w("")
+    w("#include <cstdint>")
+    w("")
+    w("namespace fastbpe::unicode {")
+    w("")
+    w(f'inline constexpr char kUnicodeVersion[] = "{unicodedata.unidata_version}";')
+    w("")
+    w("struct Range {")
+    w("    std::uint32_t first;")
+    w("    std::uint32_t last;")
+    w("};")
+    w("")
+    w("struct DecompositionEntry {")
+    w("    std::uint32_t codepoint;")
+    w("    std::uint32_t offset;")
+    w("    std::uint8_t length;")
+    w("};")
+    w("")
+    w("struct CombiningEntry {")
+    w("    std::uint32_t codepoint;")
+    w("    std::uint8_t combining_class;")
+    w("};")
+    w("")
+    w("struct CompositionEntry {")
+    w("    std::uint32_t first;")
+    w("    std::uint32_t second;")
+    w("    std::uint32_t composed;")
+    w("};")
+    w("")
+
+    def emit_ranges(name: str, ranges) -> None:
+        w(f"inline constexpr Range {name}[] = {{")
+        line = "    "
+        for first, last in ranges:
+            item = f"{{0x{first:X}, 0x{last:X}}}, "
+            if len(line) + len(item) > 110:
+                w(line.rstrip())
+                line = "    "
+            line += item
+        if line.strip():
+            w(line.rstrip())
+        w("};")
+        w("")
+
+    emit_ranges("kUnsafeRanges", unsafe_ranges)
+    emit_ranges("kLetterRanges", letters)
+    emit_ranges("kNumberRanges", numbers)
+    emit_ranges("kSpaceRanges", spaces)
+
+    w("inline constexpr std::uint32_t kDecompositionPool[] = {")
+    line = "    "
+    for value in pool:
+        item = f"0x{value:X}, "
+        if len(line) + len(item) > 110:
+            w(line.rstrip())
+            line = "    "
+        line += item
+    if line.strip():
+        w(line.rstrip())
+    w("};")
+    w("")
+
+    w("inline constexpr DecompositionEntry kDecompositions[] = {")
+    for cp, offset, length in index:
+        w(f"    {{0x{cp:X}, {offset}, {length}}},")
+    w("};")
+    w("")
+
+    w("inline constexpr CombiningEntry kCombiningClasses[] = {")
+    for cp, ccc in combining:
+        w(f"    {{0x{cp:X}, {ccc}}},")
+    w("};")
+    w("")
+
+    w("inline constexpr CompositionEntry kCompositions[] = {")
+    for first, second, composed in composites:
+        w(f"    {{0x{first:X}, 0x{second:X}, 0x{composed:X}}},")
+    w("};")
+    w("")
+    w("}  // namespace fastbpe::unicode")
+    w("")
+
+    print(f"decompositions: {len(index)} entries, pool {len(pool)} codepoints")
+    print(f"combining classes: {len(combining)}")
+    print(f"compositions: {len(composites)}")
+    print(
+        "ranges: unsafe {0}, letters {1}, numbers {2}, spaces {3}".format(
+            len(unsafe_ranges), len(letters), len(numbers), len(spaces)
+        )
+    )
+
+
+def main() -> int:
+    lines: list[str] = []
+    emit(lines)
+    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    OUT_PATH.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    print(f"wrote {OUT_PATH} ({OUT_PATH.stat().st_size} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
