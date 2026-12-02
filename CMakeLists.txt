@@ -14,11 +14,22 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+include(FetchContent)
+FetchContent_Declare(
+    nlohmann_json
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
 set(FASTBPE_SOURCES
+    src/added_tokens.cpp
     src/bpe.cpp
     src/cache.cpp
     src/flat_pair_map.cpp
+    src/json_loader.cpp
     src/pretokenizer.cpp
+    src/tokenizer.cpp
     src/unicode_nfc.cpp
     src/version.cpp
 )
@@ -40,6 +51,8 @@ target_include_directories(fastbpe
 )
 
 fastbpe_set_warnings(fastbpe)
+
+target_link_libraries(fastbpe PRIVATE nlohmann_json::nlohmann_json)
 
 find_package(Threads REQUIRED)
 target_link_libraries(fastbpe PUBLIC Threads::Threads)

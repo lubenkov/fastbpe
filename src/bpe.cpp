@@ -90,6 +90,10 @@ void BpeModel::encode(std::string_view mapped, std::vector<std::uint32_t>& out,
         return;
     }
     if (mapped.size() <= PretokenCache::kMaxKeyLength && workspace.cache.capacity() != 0) {
+        if (workspace.cache_owner != this) {
+            workspace.cache.clear();
+            workspace.cache_owner = this;
+        }
         if (workspace.cache.lookup(mapped, out)) {
             return;
         }

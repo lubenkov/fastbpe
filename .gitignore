@@ -25,3 +25,6 @@ wheelhouse/
 .idea/
 .vs/
 .vscode/
+*.pdb
+*.ilk
+*.obj
