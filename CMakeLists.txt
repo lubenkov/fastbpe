@@ -29,6 +29,7 @@ set(FASTBPE_SOURCES
     src/flat_pair_map.cpp
     src/json_loader.cpp
     src/pretokenizer.cpp
+    src/thread_pool.cpp
     src/tokenizer.cpp
     src/unicode_nfc.cpp
     src/version.cpp

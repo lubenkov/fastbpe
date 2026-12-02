@@ -29,6 +29,26 @@ public:
 
     [[nodiscard]] std::vector<std::uint32_t> encode(std::string_view text) const;
 
+    template <typename Executor>
+    void encode_batch(std::span<const std::string_view> texts,
+                      std::vector<std::vector<std::uint32_t>>& out, Executor& executor) const {
+        out.clear();
+        out.resize(texts.size());
+        executor.parallel_for(texts.size(), [this, &texts, &out](std::size_t index) {
+            encode_thread_local(texts[index], out[index]);
+        });
+    }
+
+    template <typename Executor>
+    void decode_batch(std::span<const std::vector<std::uint32_t>> ids, std::vector<std::string>& out,
+                      Executor& executor, bool skip_special_tokens = true) const {
+        out.clear();
+        out.resize(ids.size());
+        executor.parallel_for(ids.size(), [this, &ids, &out, skip_special_tokens](std::size_t index) {
+            decode_thread_local(ids[index], out[index], skip_special_tokens);
+        });
+    }
+
     void decode_to(std::span<const std::uint32_t> ids, std::string& out,
                    bool skip_special_tokens = true) const;
 
@@ -60,6 +80,11 @@ private:
 
     void encode_chunk(std::string_view text, std::vector<std::uint32_t>& out,
                       Workspace& workspace) const;
+
+    void encode_thread_local(std::string_view text, std::vector<std::uint32_t>& out) const;
+
+    void decode_thread_local(std::span<const std::uint32_t> ids, std::string& out,
+                             bool skip_special_tokens) const;
 
     BpeModel model_;
     PreTokenizer pretokenizer_;

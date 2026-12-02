@@ -108,6 +108,16 @@ void Tokenizer::encode(std::string_view text, std::vector<std::uint32_t>& out) c
     encode(text, out, workspace);
 }
 
+void Tokenizer::encode_thread_local(std::string_view text, std::vector<std::uint32_t>& out) const {
+    thread_local Workspace workspace;
+    encode(text, out, workspace);
+}
+
+void Tokenizer::decode_thread_local(std::span<const std::uint32_t> ids, std::string& out,
+                                    bool skip_special_tokens) const {
+    decode_to(ids, out, skip_special_tokens);
+}
+
 void Tokenizer::encode(std::string_view text, std::vector<std::uint32_t>& out,
                        Workspace& workspace) const {
     out.clear();
