@@ -133,15 +133,16 @@ def merge_ranges(codepoints: set[int]) -> list[tuple[int, int]]:
 
 def collect_unsafe_ranges(decompositions, combining, composites):
     second_elements = {second for _, second, _ in composites}
-    has_decomposition = {cp for cp, _ in decompositions}
     nonzero_ccc = {cp for cp, _ in combining}
     unsafe: set[int] = set()
-    unsafe |= has_decomposition
-    unsafe |= nonzero_ccc
-    unsafe |= second_elements
     for cp in range(MAX_CODEPOINT):
         if is_surrogate(cp):
             unsafe.add(cp)
+            continue
+        if unicodedata.normalize("NFC", chr(cp)) != chr(cp):
+            unsafe.add(cp)
+    unsafe |= nonzero_ccc
+    unsafe |= second_elements
     for first, last in HANGUL_JAMO_RANGES:
         unsafe.update(range(first, last + 1))
     return merge_ranges(unsafe)

@@ -238,7 +238,11 @@ Tokenizer Tokenizer::from_json(std::string_view json_text) {
     BpeModel model;
     model.set_vocabulary(std::move(tokens));
     model.set_merges(std::move(merges));
-    const auto unknown = vocab.find("<unk>");
+    const std::string unk_token = optional_string(model_json, "unk_token");
+    auto unknown = vocab.find(unk_token);
+    if (unknown == vocab.end()) {
+        unknown = vocab.find("<unk>");
+    }
     model.set_unknown_id(unknown != vocab.end() ? unknown->second : 0);
     model.finalize();
 

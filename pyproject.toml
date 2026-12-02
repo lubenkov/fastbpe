@@ -34,3 +34,8 @@ cmake.version = ">=3.20"
 [tool.scikit-build.cmake.define]
 FASTBPE_BUILD_TESTS = "OFF"
 FASTBPE_BUILD_BENCHMARKS = "OFF"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+addopts = "-q"
+filterwarnings = ["error"]

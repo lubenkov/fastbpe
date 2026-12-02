@@ -30,3 +30,6 @@ wheelhouse/
 *.obj
 install/
 *.log
+*.exe
+*.pdb
+*.ilk
