@@ -1,6 +1,7 @@
 #include "fastbpe/bpe.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -17,6 +18,11 @@ namespace fastbpe {
 namespace {
 
 constexpr std::uint32_t kInvalid = BpeModel::kInvalidId;
+
+std::uint64_t next_model_id() noexcept {
+    static std::atomic<std::uint64_t> counter{1};
+    return counter.fetch_add(1, std::memory_order_relaxed);
+}
 
 [[nodiscard]] constexpr std::uint64_t pack(std::uint32_t first, std::uint32_t second) noexcept {
     return (static_cast<std::uint64_t>(first) << 32) | static_cast<std::uint64_t>(second);
@@ -46,6 +52,7 @@ void BpeModel::finalize() {
         pairs_.insert(pack(merge.left, merge.right), static_cast<std::uint32_t>(rank), merge.merged);
     }
 
+    model_id_ = next_model_id();
     codepoint_ids_.fill(kInvalidId);
     for (std::size_t id = 0; id < tokens_.size(); ++id) {
         const std::string& token = tokens_[id];
@@ -90,9 +97,9 @@ void BpeModel::encode(std::string_view mapped, std::vector<std::uint32_t>& out,
         return;
     }
     if (mapped.size() <= PretokenCache::kMaxKeyLength && workspace.cache.capacity() != 0) {
-        if (workspace.cache_owner != this) {
+        if (workspace.cache_owner_id != model_id_) {
             workspace.cache.clear();
-            workspace.cache_owner = this;
+            workspace.cache_owner_id = model_id_;
         }
         if (workspace.cache.lookup(mapped, out)) {
             return;

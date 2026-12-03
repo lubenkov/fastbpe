@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -136,4 +137,32 @@ TEST_CASE("bpe handles long inputs without quadratic blowup", "[bpe][stress]") {
     for (const auto id : ids) {
         REQUIRE(id == 2);
     }
+}
+
+TEST_CASE("cache is invalidated when a model is rebuilt at the same address", "[bpe][cache]") {
+    alignas(fastbpe::BpeModel) unsigned char storage[sizeof(fastbpe::BpeModel)];
+
+    auto* first = new (storage) fastbpe::BpeModel();
+    first->set_vocabulary({"a", "b", "ab", "?"});
+    first->set_merges({{0, 1, 2}});
+    first->set_unknown_id(3);
+    first->finalize();
+
+    fastbpe::Workspace workspace;
+    std::vector<std::uint32_t> ids;
+    first->encode("ab", ids, workspace);
+    REQUIRE(ids == std::vector<std::uint32_t>{2});
+    const std::uint64_t first_model_id = first->model_id();
+    first->~BpeModel();
+
+    auto* second = new (storage) fastbpe::BpeModel();
+    second->set_vocabulary({"a", "b", "ab", "?"});
+    second->set_merges({});
+    second->set_unknown_id(3);
+    second->finalize();
+    REQUIRE(second->model_id() != first_model_id);
+
+    second->encode("ab", ids, workspace);
+    REQUIRE(ids == std::vector<std::uint32_t>{0, 1});
+    second->~BpeModel();
 }

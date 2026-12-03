@@ -52,6 +52,8 @@ public:
 
     [[nodiscard]] std::size_t merge_count() const noexcept { return merges_.size(); }
 
+    [[nodiscard]] std::uint64_t model_id() const noexcept { return model_id_; }
+
 private:
     void encode_uncached(std::string_view mapped, std::vector<std::uint32_t>& out,
                          Workspace& workspace) const;
@@ -61,6 +63,7 @@ private:
     FlatPairMap pairs_;
     std::array<std::uint32_t, kMaxByteCodepoint - kMinByteCodepoint> codepoint_ids_{};
     std::uint32_t unknown_id_ = 0;
+    std::uint64_t model_id_ = 0;
     bool finalized_ = false;
 };
 

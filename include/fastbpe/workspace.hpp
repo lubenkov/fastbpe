@@ -19,7 +19,7 @@ struct Workspace {
     std::string mapped;
     std::string normalize_scratch;
     PretokenCache cache;
-    const void* cache_owner = nullptr;
+    std::uint64_t cache_owner_id = 0;
 
     void clear() {
         ids.clear();
@@ -31,7 +31,7 @@ struct Workspace {
         mapped.clear();
         normalize_scratch.clear();
         cache.clear();
-        cache_owner = nullptr;
+        cache_owner_id = 0;
     }
 };
 
