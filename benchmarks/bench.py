@@ -55,20 +55,24 @@ def mb_per_second(size: int, seconds: float) -> float:
     return size / (1024 * 1024) / seconds
 
 
-def split_utf8(text: str, size: int) -> list[str]:
-    chunks = []
-    offset = 0
-    while offset < len(text):
-        end = min(offset + size, len(text))
-        while end < len(text) and 0xDC80 <= ord(text[end]) <= 0xDCFF:
-            end += 1
-        chunks.append(text[offset:end])
-        offset = end
+def split_chunks(text: str, max_bytes: int) -> list[str]:
+    chunks: list[str] = []
+    start = 0
+    size = 0
+    for index, character in enumerate(text):
+        width = len(character.encode("utf-8"))
+        if size + width > max_bytes and index > start:
+            chunks.append(text[start:index])
+            start = index
+            size = 0
+        size += width
+    if start < len(text):
+        chunks.append(text[start:])
     return chunks
 
 
 def bench_hf_batch(tokenizer, corpus: str, repeats: int) -> tuple[float, float]:
-    chunks = split_utf8(corpus, 8192)
+    chunks = split_chunks(corpus, 8192)
     tokenizer.encode_batch(chunks)
     seconds = measure(lambda: tokenizer.encode_batch(chunks), repeats)
     return mb_per_second(len(corpus.encode("utf-8")), seconds), seconds * 1000
@@ -79,7 +83,7 @@ def bench_fastbpe(tokenizer, corpus: str, repeats: int, threads: int) -> tuple[f
     if threads <= 1:
         seconds = measure(lambda: tokenizer.encode(corpus), repeats)
     else:
-        chunks = [corpus[index : index + 8192] for index in range(0, len(corpus), 8192)]
+        chunks = split_chunks(corpus, 8192)
         seconds = measure(
             lambda: tokenizer.encode_batch(chunks, num_threads=threads), repeats
         )
