@@ -19,8 +19,8 @@ using Clock = std::chrono::steady_clock;
 constexpr std::size_t kTargetBytes = 256 * 1024;
 
 const char* kRussianSeed =
-    "РЎСЉРµС€СЊ Р¶Рµ РµС‰С‘ СЌС‚РёС… РјСЏРіРєРёС… С„СЂР°РЅС†СѓР·СЃРєРёС… Р±СѓР»РѕРє, РґР° РІС‹РїРµР№ С‡Р°СЋ. "
-    "Р‘С‹СЃС‚СЂР°СЏ РїСЂРѕРІРµСЂРєР° С‚РѕРєРµРЅРёР·Р°С‚РѕСЂР° РЅР° СЂСѓСЃСЃРєРѕРј С‚РµРєСЃС‚Рµ: С‘Р»РєР°, Р№РѕРґ, РѕР±СЉСЏРІР»РµРЅРёРµ, СЃСЉС‘РјРєР°. ";
+    "Съешь же ещё этих мягких французских булок, да выпей чаю. "
+    "Быстрая проверка токенизатора на русском тексте: ёлка, йод, объявление, съёмка. ";
 
 const char* kEnglishSeed =
     "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. "
@@ -54,6 +54,20 @@ struct Result {
     std::size_t tokens;
 };
 
+std::vector<std::string_view> split_chunks(const std::string& text) {
+    std::vector<std::string_view> chunks;
+    constexpr std::size_t chunk_size = 8192;
+    for (std::size_t offset = 0; offset < text.size();) {
+        std::size_t end = std::min(offset + chunk_size, text.size());
+        while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0u) == 0x80u) {
+            ++end;
+        }
+        chunks.emplace_back(text.data() + offset, end - offset);
+        offset = end;
+    }
+    return chunks;
+}
+
 Result measure_serial(const fastbpe::Tokenizer& tokenizer, const std::string& text,
                       std::size_t rounds) {
     fastbpe::Workspace workspace;
@@ -73,17 +87,7 @@ Result measure_serial(const fastbpe::Tokenizer& tokenizer, const std::string& te
 
 Result measure_parallel(const fastbpe::Tokenizer& tokenizer, const std::string& text,
                         unsigned threads, std::size_t rounds) {
-    std::vector<std::string_view> chunks;
-    constexpr std::size_t chunk_size = 8192;
-    for (std::size_t offset = 0; offset < text.size();) {
-        std::size_t end = std::min(offset + chunk_size, text.size());
-        while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0u) == 0x80u) {
-            ++end;
-        }
-        chunks.emplace_back(text.data() + offset, end - offset);
-        offset = end;
-    }
-
+    const std::vector<std::string_view> chunks = split_chunks(text);
     fastbpe::ThreadPool pool(threads);
     std::vector<std::vector<std::uint32_t>> output;
     tokenizer.encode_batch(chunks, output, pool);
@@ -147,10 +151,9 @@ int main(int argc, char** argv) {
                     parallel.tokens);
     }
 
-    const std::string sentence = "РџСЂРёРІРµС‚, РјРёСЂ! РљР°Рє РґРµР»Р°? Hello world, 12345!";
+    const std::string sentence = "Привет, мир! Как дела? Hello world, 12345!";
     const Result latency = measure_latency(tokenizer, sentence, 5000);
     std::printf("sentence,latency,1,%.2f,%.4f,%zu\n", latency.megabytes_per_second,
                 latency.milliseconds_per_call, latency.tokens);
     return 0;
 }
-

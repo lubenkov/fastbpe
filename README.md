@@ -1,4 +1,7 @@
-﻿# fastbpe
+# fastbpe
+
+[![ci](https://github.com/lubenkov/fastbpe/actions/workflows/ci.yml/badge.svg)](https://github.com/lubenkov/fastbpe/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 
 Compact C++20 inference engine for byte-level BPE tokenizers that loads Hugging Face
 `tokenizer.json` files directly and reproduces `huggingface/tokenizers` token ids bit for bit.
@@ -66,7 +69,7 @@ successful merge pushes at most two new candidates, so the whole pre-token costs
 small constant.
 
 **`uint64_t` open-addressed pair map.** `key = (left << 32) | right` with splitmix64 hashing,
-linear probing, load factor в‰¤ 0.5 and power-of-two capacity. Values are a packed `{rank, merged_id}`
+linear probing, load factor <= 0.5 and power-of-two capacity. Values are a packed `{rank, merged_id}`
 pair, so a lookup answers both "is this pair mergeable" and "with which rank" in one probe.
 GPT-2's 50 000 merges fit in a few hundred KB instead of the megabytes an `unordered_map` with node
 allocation would need.
@@ -77,8 +80,9 @@ skips positions that cannot start a token.
 
 **GIL release.** Every Python entry point (`encode`, `encode_batch`, `decode`, `decode_batch`,
 `encode_to_numpy`, `encode_batch_to_numpy`) drops the GIL while the engine runs and re-acquires it
-only to build Python objects or NumPy arrays. Batch calls keep a cached `ThreadPool` and use
-thread-local workspaces, so parallel callers do not contend on the tokenizer.
+only to build Python objects or NumPy arrays. Batch calls keep a cached `ThreadPool` (held through a
+`shared_ptr` for the whole call) and use thread-local workspaces, so parallel callers do not contend
+on the tokenizer.
 
 **NFC fast path.** Text is scanned byte by byte; if every code point is "NFC-safe" (no canonical
 decomposition, no combining class, not a composition second element, not Hangul jamo) the input is
@@ -97,8 +101,8 @@ Verified against `huggingface/tokenizers` (Python wheels, same JSON file):
 | Full `encode` ids and `decode` text | 1 048 strings x 2 tokenizers | 0 mismatches |
 | Multithreaded `encode_batch` (3 runs) | 2 002 texts x 2 tokenizers | 0 mismatches |
 
-The parity corpus includes Russian prose and dialogues, NFD-decomposed Cyrillic (`Рё` + U+0306,
-`Рµ` + U+0308), English contractions, numbers and dates, Python and C++ code, whitespace and newline
+The parity corpus includes Russian prose and dialogues, NFD-decomposed Cyrillic (`и` + U+0306,
+`е` + U+0308), English contractions, numbers and dates, Python and C++ code, whitespace and newline
 runs, emoji, chat special tokens, empty strings, and 100 KB stress strings.
 
 ## Benchmarks
@@ -137,11 +141,11 @@ multithreaded reference (`Tokenizer.encode_batch`). tiktoken is a single-threade
 import fastbpe
 
 tok = fastbpe.Tokenizer.from_file("tokenizer.json")
-ids = tok.encode("РџСЂРёРІРµС‚, РјРёСЂ!")
+ids = tok.encode("Привет, мир!")
 text = tok.decode(ids, skip_special_tokens=False)
 
-batch = tok.encode_batch(["hello", "РјРёСЂ"], num_threads=8)
-arrays = tok.encode_to_numpy("РџСЂРёРІРµС‚", dtype="uint16")          # 1-D NumPy array
+batch = tok.encode_batch(["hello", "мир"], num_threads=8)
+arrays = tok.encode_to_numpy("Привет", dtype="uint16")          # 1-D NumPy array
 flat, offsets = tok.encode_batch_to_numpy(["a", "b"], dtype="uint32")
 ```
 
@@ -159,7 +163,7 @@ pip install .
 fastbpe::Tokenizer tokenizer = fastbpe::Tokenizer::from_file("tokenizer.json");
 
 std::vector<std::uint32_t> ids;
-tokenizer.encode("РџСЂРёРІРµС‚, РјРёСЂ!", ids);
+tokenizer.encode("Привет, мир!", ids);
 
 std::string text;
 tokenizer.decode_to(ids, text, /*skip_special_tokens=*/false);
@@ -217,5 +221,4 @@ Unicode-version stable for all code points that existed at that release.
 
 ## License
 
-MIT.
-
+MIT, see [LICENSE](LICENSE).
