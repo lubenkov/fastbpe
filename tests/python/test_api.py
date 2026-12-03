@@ -87,3 +87,17 @@ def test_compression_on_russian(tokenizer, reference):
     ids = tokenizer.encode(text)
     assert ids == reference.encode(text).ids
     assert len(ids) < len(text.encode("utf-8"))
+
+def test_concurrent_batches_with_mixed_thread_counts(tokenizer):
+    from concurrent.futures import ThreadPoolExecutor
+
+    texts = ["Привет, мир!", "hello world", "12 34", "🙂"]
+    expected = [tokenizer.encode(text) for text in texts]
+
+    def work(threads: int):
+        return tokenizer.encode_batch(texts, num_threads=threads)
+
+    requests = [1, 2, 4, 8, 4, 2, 1, 8] * 8
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(work, requests))
+    assert all(result == expected for result in results)

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,4 +93,80 @@ TEST_CASE("sequential executor runs on the calling thread", "[threads]") {
     tokenizer.encode_batch(views, ids, executor);
     REQUIRE(ids.size() == texts.size());
     REQUIRE(ids[0] == tokenizer.encode("hello"));
+}
+
+TEST_CASE("thread pool runs a single worker inline", "[threads]") {
+    fastbpe::ThreadPool pool(1);
+    REQUIRE(pool.size() == 1);
+    std::vector<int> hits(64, 0);
+    pool.parallel_for(hits.size(), [&hits](std::size_t index) { hits[index] += 1; });
+    for (const int value : hits) {
+        REQUIRE(value == 1);
+    }
+}
+
+TEST_CASE("thread pool serializes concurrent callers", "[threads][concurrency]") {
+    fastbpe::ThreadPool pool(4);
+    std::atomic<long long> completed{0};
+    std::vector<std::thread> callers;
+    for (int caller = 0; caller < 8; ++caller) {
+        callers.emplace_back([&pool, &completed] {
+            for (int round = 0; round < 25; ++round) {
+                pool.parallel_for(64, [&completed](std::size_t) { completed.fetch_add(1); });
+            }
+        });
+    }
+    for (auto& caller : callers) {
+        caller.join();
+    }
+    REQUIRE(completed.load() == 8 * 25 * 64);
+}
+
+TEST_CASE("thread pool propagates exceptions and stays usable", "[threads][exceptions]") {
+    fastbpe::ThreadPool pool(4);
+    REQUIRE_THROWS_AS(
+        pool.parallel_for(5000, [](std::size_t index) {
+            if (index == 42) {
+                throw std::runtime_error("boom");
+            }
+        }),
+        std::runtime_error);
+    std::atomic<int> completed{0};
+    pool.parallel_for(32, [&completed](std::size_t) { completed.fetch_add(1); });
+    REQUIRE(completed.load() == 32);
+}
+
+TEST_CASE("shared pool serves concurrent batch encodes", "[threads][concurrency]") {
+    const fastbpe::Tokenizer& tokenizer = tiny();
+    fastbpe::ThreadPool pool(4);
+    std::atomic<int> failures{0};
+    std::vector<std::thread> callers;
+    for (int caller = 0; caller < 6; ++caller) {
+        callers.emplace_back([&tokenizer, &pool, &failures, caller] {
+            std::vector<std::string> texts;
+            for (int index = 0; index < 40; ++index) {
+                texts.push_back("hello world " + std::to_string(caller * 100 + index));
+            }
+            std::vector<std::string_view> views;
+            for (const auto& item : texts) {
+                views.emplace_back(item);
+            }
+            std::vector<std::vector<std::uint32_t>> ids;
+            tokenizer.encode_batch(views, ids, pool);
+            if (ids.size() != texts.size()) {
+                failures.fetch_add(1);
+                return;
+            }
+            for (std::size_t index = 0; index < texts.size(); ++index) {
+                if (ids[index] != tokenizer.encode(texts[index])) {
+                    failures.fetch_add(1);
+                    return;
+                }
+            }
+        });
+    }
+    for (auto& caller : callers) {
+        caller.join();
+    }
+    REQUIRE(failures.load() == 0);
 }

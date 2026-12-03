@@ -88,10 +88,10 @@ public:
             views.emplace_back(text);
         }
         std::vector<std::vector<std::uint32_t>> out;
-        fastbpe::ThreadPool& pool = pool_for(num_threads);
+        const std::shared_ptr<fastbpe::ThreadPool> pool = pool_for(num_threads);
         {
             const nb::gil_scoped_release release;
-            tokenizer_.encode_batch(views, out, pool);
+            tokenizer_.encode_batch(views, out, *pool);
         }
         return out;
     }
@@ -111,11 +111,11 @@ public:
         const std::vector<std::vector<std::uint32_t>>& ids, bool skip_special_tokens,
         unsigned num_threads) {
         std::vector<std::string> out;
-        fastbpe::ThreadPool& pool = pool_for(num_threads);
+        const std::shared_ptr<fastbpe::ThreadPool> pool = pool_for(num_threads);
         {
             const nb::gil_scoped_release release;
             tokenizer_.decode_batch(
-                std::span<const std::vector<std::uint32_t>>(ids.data(), ids.size()), out, pool,
+                std::span<const std::vector<std::uint32_t>>(ids.data(), ids.size()), out, *pool,
                 skip_special_tokens);
         }
         return out;
@@ -163,20 +163,20 @@ public:
     }
 
 private:
-    fastbpe::ThreadPool& pool_for(unsigned num_threads) {
+    std::shared_ptr<fastbpe::ThreadPool> pool_for(unsigned num_threads) {
         const unsigned threads = num_threads == 0 ? fastbpe::ThreadPool::default_worker_count()
                                                   : num_threads;
         const std::lock_guard<std::mutex> lock(*pool_mutex_);
         if (!pool_ || pool_threads_ != threads) {
-            pool_ = std::make_unique<fastbpe::ThreadPool>(threads);
+            pool_ = std::make_shared<fastbpe::ThreadPool>(threads);
             pool_threads_ = threads;
         }
-        return *pool_;
+        return pool_;
     }
 
     fastbpe::Tokenizer tokenizer_;
     std::unique_ptr<std::mutex> pool_mutex_;
-    std::unique_ptr<fastbpe::ThreadPool> pool_;
+    std::shared_ptr<fastbpe::ThreadPool> pool_;
     unsigned pool_threads_ = 0;
 };
 
