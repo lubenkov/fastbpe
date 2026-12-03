@@ -66,7 +66,7 @@ def test_encode_batch_to_numpy_offsets(tokenizer):
     texts = ["Привет", "мир!", "", "🙂"]
     flat, offsets = tokenizer.encode_batch_to_numpy(texts, dtype="uint32", num_threads=2)
     assert flat.dtype == np.uint32
-    assert offsets.dtype == np.uint32
+    assert offsets.dtype == np.uint64
     assert len(offsets) == len(texts) + 1
     pieces = [flat[offsets[index] : offsets[index + 1]].tolist() for index in range(len(texts))]
     assert pieces == [tokenizer.encode(text) for text in texts]

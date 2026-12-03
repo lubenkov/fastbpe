@@ -9,6 +9,11 @@
 #include <vector>
 
 namespace fastbpe {
+namespace {
+
+thread_local const ThreadPool* t_current_pool = nullptr;
+
+}  // namespace
 
 unsigned ThreadPool::default_worker_count() noexcept {
     const unsigned hardware = std::thread::hardware_concurrency();
@@ -19,8 +24,22 @@ ThreadPool::ThreadPool(unsigned threads) {
     thread_count_ = threads == 0 ? default_worker_count() : threads;
     if (thread_count_ > 1) {
         workers_.reserve(thread_count_ - 1);
-        for (unsigned index = 1; index < thread_count_; ++index) {
-            workers_.emplace_back([this] { worker_loop(); });
+        try {
+            for (unsigned index = 1; index < thread_count_; ++index) {
+                workers_.emplace_back([this] { worker_loop(); });
+            }
+        } catch (...) {
+            {
+                std::lock_guard<std::mutex> guard(mutex_);
+                stopping_ = true;
+            }
+            start_cv_.notify_all();
+            for (auto& worker : workers_) {
+                if (worker.joinable()) {
+                    worker.join();
+                }
+            }
+            throw;
         }
     }
 }
@@ -79,21 +98,22 @@ void ThreadPool::worker_loop() {
             body = body_;
             count = count_;
         }
+        t_current_pool = this;
         run_chunk(*body, count);
+        t_current_pool = nullptr;
         {
             std::lock_guard<std::mutex> guard(mutex_);
             if (--active_ == 0) {
                 done_cv_.notify_one();
             }
-        }
-    }
+        }    }
 }
 
 void ThreadPool::parallel_for(std::size_t count, const std::function<void(std::size_t)>& body) {
     if (count == 0) {
         return;
     }
-    if (thread_count_ <= 1) {
+    if (thread_count_ <= 1 || t_current_pool == this) {
         for (std::size_t index = 0; index < count; ++index) {
             body(index);
         }
@@ -114,7 +134,10 @@ void ThreadPool::parallel_for(std::size_t count, const std::function<void(std::s
     }
     start_cv_.notify_all();
 
+    const ThreadPool* previous_pool = t_current_pool;
+    t_current_pool = this;
     run_chunk(body, count);
+    t_current_pool = previous_pool;
 
     std::exception_ptr captured;
     {

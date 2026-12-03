@@ -140,15 +140,15 @@ public:
         }
         std::vector<std::uint32_t> flat;
         flat.reserve(total);
-        std::vector<std::uint32_t> offsets;
+        std::vector<std::uint64_t> offsets;
         offsets.reserve(encoded.size() + 1);
         offsets.push_back(0);
         for (const auto& ids : encoded) {
             flat.insert(flat.end(), ids.begin(), ids.end());
-            offsets.push_back(static_cast<std::uint32_t>(flat.size()));
+            offsets.push_back(flat.size());
         }
         return nb::make_tuple(make_ids_array(std::move(flat), dtype),
-                              make_numpy<std::uint32_t>(std::move(offsets)));
+                              make_numpy<std::uint64_t>(std::move(offsets)));
     }
 
     [[nodiscard]] std::size_t vocab_size() const { return tokenizer_.vocabulary_size(); }

@@ -170,3 +170,12 @@ TEST_CASE("shared pool serves concurrent batch encodes", "[threads][concurrency]
     }
     REQUIRE(failures.load() == 0);
 }
+
+TEST_CASE("nested parallel_for on the same pool does not deadlock", "[threads][concurrency]") {
+    fastbpe::ThreadPool pool(4);
+    std::atomic<int> inner{0};
+    pool.parallel_for(8, [&pool, &inner](std::size_t) {
+        pool.parallel_for(16, [&inner](std::size_t) { inner.fetch_add(1); });
+    });
+    REQUIRE(inner.load() == 8 * 16);
+}
