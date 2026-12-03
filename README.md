@@ -198,7 +198,7 @@ Presets: `release`, `debug`, `asan` (clang, ASan+UBSan), `tsan` (clang).
 ## Tests
 
 ```bash
-build/tests/fastbpe_tests            # 38 cases, 544k assertions
+build/tests/fastbpe_tests            # 43 cases, 545k assertions
 python -m pytest tests/python               # parity against huggingface/tokenizers
 python scripts/fetch_fixtures.py            # download jarvis and gpt2 fixtures
 python scripts/gen_unicode_tables.py        # regenerate Unicode tables
