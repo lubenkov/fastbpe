@@ -166,3 +166,25 @@ TEST_CASE("cache is invalidated when a model is rebuilt at the same address", "[
     REQUIRE(ids == std::vector<std::uint32_t>{0, 1});
     second->~BpeModel();
 }
+
+TEST_CASE("model mutations invalidate the pretoken cache", "[bpe][cache]") {
+    fastbpe::BpeModel model;
+    model.set_vocabulary({"a", "[UNK]"});
+    model.set_merges({});
+    model.set_unknown_id(1);
+    model.finalize();
+
+    fastbpe::Workspace workspace;
+    std::vector<std::uint32_t> ids;
+    model.encode("z", ids, workspace);
+    REQUIRE(ids == std::vector<std::uint32_t>{1});
+
+    model.set_unknown_id(0);
+    model.encode("z", ids, workspace);
+    REQUIRE(ids == std::vector<std::uint32_t>{0});
+
+    model.set_vocabulary({"a", "[UNK]", "z"});
+    model.finalize();
+    model.encode("z", ids, workspace);
+    REQUIRE(ids == std::vector<std::uint32_t>{2});
+}

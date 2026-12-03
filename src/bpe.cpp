@@ -35,14 +35,19 @@ BpeModel::BpeModel() { codepoint_ids_.fill(kInvalidId); }
 void BpeModel::set_vocabulary(std::vector<std::string> tokens) {
     tokens_ = std::move(tokens);
     finalized_ = false;
+    model_id_ = next_model_id();
 }
 
 void BpeModel::set_merges(std::vector<BpeMerge> merges) {
     merges_ = std::move(merges);
     finalized_ = false;
+    model_id_ = next_model_id();
 }
 
-void BpeModel::set_unknown_id(std::uint32_t id) noexcept { unknown_id_ = id; }
+void BpeModel::set_unknown_id(std::uint32_t id) noexcept {
+    unknown_id_ = id;
+    model_id_ = next_model_id();
+}
 
 void BpeModel::finalize() {
     pairs_.clear();
@@ -52,7 +57,6 @@ void BpeModel::finalize() {
         pairs_.insert(pack(merge.left, merge.right), static_cast<std::uint32_t>(rank), merge.merged);
     }
 
-    model_id_ = next_model_id();
     codepoint_ids_.fill(kInvalidId);
     for (std::size_t id = 0; id < tokens_.size(); ++id) {
         const std::string& token = tokens_[id];
