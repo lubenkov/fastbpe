@@ -5,8 +5,7 @@
 
 Compact C++20 inference engine for byte-level BPE tokenizers that loads Hugging Face
 `tokenizer.json` files directly and reproduces `huggingface/tokenizers` token ids bit for bit.
-Python bindings are built with nanobind; there are no heavy dependencies (no ICU, no Boost, no
-`std::regex`).
+Python bindings are built with nanobind.
 
 ## Highlights
 
@@ -15,8 +14,7 @@ Python bindings are built with nanobind; there are no heavy dependencies (no ICU
   (`"a b"` and `["a", "b"]`), and special tokens extracted before pre-tokenization.
 - **Zero regex**: a hand-written UTF-8 finite-state pre-tokenizer reproduces
   `'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+`.
-- **O(N log N) BPE** over flat node arrays with a min-heap and lazy invalidation; no per-token
-  allocations inside the merge loop.
+- **O(N log N) BPE** over flat node arrays with a min-heap and lazy invalidation.
 - **Open-addressed `uint64_t` pair map** (`left << 32 | right`) with a compact rank/value payload.
 - **Thread pool** with thread-local `Workspace` for `encode_batch` / `decode_batch`, GIL released
   for the whole Python call.
@@ -46,48 +44,6 @@ tokenizer.json
 | `src/tokenizer.cpp` | encode/decode pipeline, lossy UTF-8 |
 | `src/thread_pool.cpp` | worker pool used by batch APIs |
 | `src/python/bindings.cpp` | nanobind module `_fastbpe` |
-
-## Memory Layout & Trade-offs
-
-**Manual FSM instead of `std::regex`.** `std::regex` cannot express `\p{L}`/`\p{N}`, backtracking
-cost is unbounded, and stack depth on long runs is a real crash risk (hundreds of KB of whitespace
-are normal in corpus shards). The FSM classifies each code point through sorted range tables with
-binary search, keeps a two-byte ASCII fast path, and emits byte spans in a single forward pass. Span
-output is O(1) amortized per pre-token and reuses one `std::vector<Span>`.
-
-**Flat `prev`/`next` arrays instead of `std::list`.** A merge engine built on `std::list` allocates
-a node per symbol and randomizes memory access; a naive vector implementation is O(N^2) because
-every merge shifts the tail. fastbpe keeps `id`, `prev`, `next` in three contiguous `uint32_t`
-vectors inside a reusable `Workspace`, links merged neighbours in O(1), and marks removed nodes with
-a `0xFFFFFFFF` sentinel. Capacities are kept between pre-tokens, so a steady stream of words performs
-no allocation at all after warm-up.
-
-**Heap with lazy invalidation.** Candidate merges live in `std::vector<uint64_t>` used as a min-heap
-of packed `(rank << 32 | position)`. A popped entry is validated against the current pair map and the
-current node ids; stale entries (neighbours changed, node merged away) are dropped in O(1). Each
-successful merge pushes at most two new candidates, so the whole pre-token costs O(N log N) with a
-small constant.
-
-**`uint64_t` open-addressed pair map.** `key = (left << 32) | right` with splitmix64 hashing,
-linear probing, load factor <= 0.5 and power-of-two capacity. Values are a packed `{rank, merged_id}`
-pair, so a lookup answers both "is this pair mergeable" and "with which rank" in one probe.
-GPT-2's 50 000 merges fit in a few hundred KB instead of the megabytes an `unordered_map` with node
-allocation would need.
-
-**Trie for added tokens.** Special tokens are matched with a byte trie and longest-match semantics
-before pre-tokenization, exactly like the reference implementation; a 256-bit first-byte bitmap
-skips positions that cannot start a token.
-
-**GIL release.** Every Python entry point (`encode`, `encode_batch`, `decode`, `decode_batch`,
-`encode_to_numpy`, `encode_batch_to_numpy`) drops the GIL while the engine runs and re-acquires it
-only to build Python objects or NumPy arrays. Batch calls keep a cached `ThreadPool` (held through a
-`shared_ptr` for the whole call) and use thread-local workspaces, so parallel callers do not contend
-on the tokenizer.
-
-**NFC fast path.** Text is scanned byte by byte; if every code point is "NFC-safe" (no canonical
-decomposition, no combining class, not a composition second element, not Hangul jamo) the input is
-returned as a zero-copy `std::string_view`. Real Russian and English text almost always takes this
-path.
 
 ## Parity
 
