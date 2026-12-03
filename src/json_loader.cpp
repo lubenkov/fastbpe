@@ -103,6 +103,12 @@ Tokenizer Tokenizer::from_json(std::string_view json_text) {
     if (!document.is_object()) {
         fail("tokenizer.json root must be an object");
     }
+    if (document.contains("truncation") && !document.at("truncation").is_null()) {
+        fail("truncation is not supported, truncate after encoding");
+    }
+    if (document.contains("padding") && !document.at("padding").is_null()) {
+        fail("padding is not supported, pad after encoding");
+    }
 
     const json& model_json = document.at("model");
     std::string model_type = "BPE";
@@ -117,6 +123,9 @@ Tokenizer Tokenizer::from_json(std::string_view json_text) {
     }
     if (optional_bool(model_json, "ignore_merges", false)) {
         fail("BPE ignore_merges is not supported");
+    }
+    if (optional_bool(model_json, "fuse_unk", false)) {
+        fail("BPE fuse_unk is not supported");
     }
     const std::string continuing = optional_string(model_json, "continuing_subword_prefix");
     const std::string suffix = optional_string(model_json, "end_of_word_suffix");
@@ -143,12 +152,13 @@ Tokenizer Tokenizer::from_json(std::string_view json_text) {
                 optional_bool(item, "single_word", false)) {
                 fail("added token lstrip/rstrip/single_word are not supported");
             }
-            if (item.contains("id") && !item.at("id").is_null()) {
-                token.id = item.at("id").get<std::uint32_t>();
+            if (!item.contains("id") || item.at("id").is_null()) {
+                fail("added token requires an explicit id: " + token.content);
             }
+            token.id = item.at("id").get<std::uint32_t>();
             const auto existing = vocab.find(token.content);
-            if (existing != vocab.end()) {
-                token.id = existing->second;
+            if (existing != vocab.end() && existing->second != token.id) {
+                fail("added token id does not match the vocabulary: " + token.content);
             }
             max_id = std::max(max_id, token.id);
             added_tokens.push_back(std::move(token));
@@ -215,17 +225,17 @@ Tokenizer Tokenizer::from_json(std::string_view json_text) {
         const auto bytes_it =
             std::find(pretokenizer.order.begin(), pretokenizer.order.end(), "ByteLevel");
         if (bytes_it == pretokenizer.order.end()) {
-            pretokenizer.config.digits = false;
-            pretokenizer.config.byte_level = false;
+            fail("pre-tokenizer Digits requires a ByteLevel stage");
         } else if (digits_it > bytes_it) {
             fail("pre-tokenizer Digits must run before ByteLevel");
         }
     }
 
-    if (document.contains("decoder") && !document.at("decoder").is_null()) {
-        if (!is_byte_level(document.at("decoder"))) {
-            fail("unsupported decoder");
-        }
+    if (!document.contains("decoder") || document.at("decoder").is_null()) {
+        fail("decoder is required and must be ByteLevel");
+    }
+    if (!is_byte_level(document.at("decoder"))) {
+        fail("unsupported decoder");
     }
 
     if (document.contains("post_processor") && !document.at("post_processor").is_null()) {

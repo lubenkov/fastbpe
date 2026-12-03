@@ -168,9 +168,11 @@ python scripts/gen_unicode_tables.py        # regenerate Unicode tables
 - `decoder`: `ByteLevel`; `post_processor`: `null` or a no-op `ByteLevel`
 - `model`: `BPE` with dense vocabulary ids, both `merges` encodings, optional `unk_token`
 
-Rejected with a clear error instead of silent divergence: `add_prefix_space=true`, `use_regex=false`,
-`Digits(individual_digits=false)`, byte fallback, `ignore_merges`, BPE affixes, added-token
-`lstrip`/`rstrip`/`single_word`, and template post-processors.
+Rejected with a clear error instead of silent divergence: non-null `truncation` or `padding`,
+`fuse_unk=true`, a missing or non-`ByteLevel` decoder, `Digits` without a `ByteLevel` stage,
+`add_prefix_space=true`, `use_regex=false`, `Digits(individual_digits=false)`, byte fallback,
+`ignore_merges`, BPE affixes, added tokens without an `id` (or with an id that disagrees with
+the vocabulary), added-token `lstrip`/`rstrip`/`single_word`, and template post-processors.
 
 Unicode tables are generated from Python 3.11 `unicodedata` (Unicode 14.0.0); normalization is
 Unicode-version stable for all code points that existed at that release.

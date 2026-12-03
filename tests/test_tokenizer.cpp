@@ -112,3 +112,88 @@ TEST_CASE("gpt2 tokenizer matches recorded ids", "[tokenizer][parity]") {
     REQUIRE(tokenizer.encode(kHelloWorld) == std::vector<std::uint32_t>{31373, 995});
     REQUIRE(tokenizer.encode("a<|endoftext|>b") == std::vector<std::uint32_t>{64, 50256, 65});
 }
+
+namespace {
+
+std::string minimal_document() {
+    return std::string(
+        R"({"version":"1.0","truncation":null,"padding":null,"added_tokens":[],)"
+        R"("normalizer":null,)"
+        R"("pre_tokenizer":{"type":"ByteLevel","add_prefix_space":false,"use_regex":true},)"
+        R"("post_processor":null,)"
+        R"("decoder":{"type":"ByteLevel","add_prefix_space":true,"trim_offsets":true,)"
+        R"("use_regex":true},)"
+        R"("model":{"type":"BPE","unk_token":null,"fuse_unk":false,"byte_fallback":false,)"
+        R"("ignore_merges":false,"vocab":{"a":0,"b":1},"merges":[]}})");
+}
+
+std::string replace_once(std::string text, const std::string& from, const std::string& to) {
+    const std::size_t position = text.find(from);
+    REQUIRE(position != std::string::npos);
+    return text.replace(position, from.size(), to);
+}
+
+}  // namespace
+
+TEST_CASE("minimal tokenizer document is accepted", "[tokenizer][config]") {
+    const fastbpe::Tokenizer tokenizer = fastbpe::Tokenizer::from_json(minimal_document());
+    REQUIRE(tokenizer.encode("ab") == std::vector<std::uint32_t>{0, 1});
+    REQUIRE(tokenizer.decode({0, 1}) == "ab");
+}
+
+TEST_CASE("truncation and padding are rejected", "[tokenizer][config]") {
+    const std::string base = minimal_document();
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(replace_once(
+            base, R"("truncation":null)",
+            R"("truncation":{"max_length":4,"stride":0,"strategy":"LongestFirst","direction":"Right"})")),
+        std::exception);
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(replace_once(
+            base, R"("padding":null)",
+            R"("padding":{"strategy":"Fixed","length":8,"pad_to_multiple_of":null,"pad_id":0,)"
+            R"("pad_type_id":0,"pad_token":"[UNK]","direction":"Right"})")),
+        std::exception);
+}
+
+TEST_CASE("fuse_unk is rejected", "[tokenizer][config]") {
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(
+            replace_once(minimal_document(), R"("fuse_unk":false)", R"("fuse_unk":true)")),
+        std::exception);
+}
+
+TEST_CASE("missing byte level decoder is rejected", "[tokenizer][config]") {
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(replace_once(
+            minimal_document(),
+            R"("decoder":{"type":"ByteLevel","add_prefix_space":true,"trim_offsets":true,)"
+            R"("use_regex":true})",
+            R"("decoder":null)")),
+        std::exception);
+}
+
+TEST_CASE("digits pre-tokenizer without byte level is rejected", "[tokenizer][config]") {
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(replace_once(
+            minimal_document(),
+            R"("pre_tokenizer":{"type":"ByteLevel","add_prefix_space":false,"use_regex":true})",
+            R"("pre_tokenizer":{"type":"Digits","individual_digits":true})")),
+        std::exception);
+}
+
+TEST_CASE("added token without id is rejected", "[tokenizer][config]") {
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(replace_once(
+            minimal_document(), R"("added_tokens":[])",
+            R"("added_tokens":[{"content":"<|x|>","special":true,"normalized":false}])")),
+        std::exception);
+}
+
+TEST_CASE("added token with mismatched id is rejected", "[tokenizer][config]") {
+    REQUIRE_THROWS_AS(
+        fastbpe::Tokenizer::from_json(replace_once(
+            minimal_document(), R"("added_tokens":[])",
+            R"("added_tokens":[{"id":5,"content":"a","special":false,"normalized":false}])")),
+        std::exception);
+}
